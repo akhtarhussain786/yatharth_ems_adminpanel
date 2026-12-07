@@ -368,8 +368,8 @@ function createInquiry($db, $auth, $data) {
     $leadId = $db->lastInsertId();
 
     if ($followUpDate) {
-        $db->prepare("INSERT INTO follow_ups (lead_id, employee_id, follow_up_date, notes, status) VALUES (?, ?, ?, ?, 'pending')")
-           ->execute([$leadId, $eid ?: null, $followUpDate, $notes ?: 'Initial Inquiry Follow-up']);
+        $db->prepare("INSERT INTO follow_ups (lead_id, employee_id, customer_name, customer_phone, follow_up_type, follow_up_date, notes, status) VALUES (?, ?, ?, ?, 'call', ?, ?, 'pending')")
+           ->execute([$leadId, $eid ?: null, $customerName, $phone, $followUpDate, $notes ?: 'Initial Inquiry Follow-up']);
     }
 
     return ['success' => true, 'message' => 'Inquiry created successfully', 'id' => $leadId];
@@ -521,12 +521,14 @@ function saveCallFeedback($db, $auth, $data) {
                 ? date('H:i:s', strtotime($followUpTime))
                 : null;
             $fupStmt = $db->prepare("
-                INSERT INTO follow_ups (lead_id, employee_id, follow_up_date, follow_up_time, notes, status, created_at)
-                VALUES (?, ?, ?, ?, ?, 'pending', NOW())
+                INSERT INTO follow_ups (lead_id, employee_id, customer_name, customer_phone, follow_up_type, follow_up_date, follow_up_time, notes, status, created_at)
+                VALUES (?, ?, ?, ?, 'call', ?, ?, ?, 'pending', NOW())
             ");
             $fupStmt->execute([
                 $leadId,
                 $eid ?: null,
+                $customerName,
+                $customerPhone,
                 $fupDateOnly,
                 $fupTime24,
                 $notes ?: "Scheduled follow-up: $callOutcome"
@@ -614,10 +616,16 @@ function createFollowUp($db, $auth, $data) {
         ? date('H:i:s', strtotime($followUpTime))
         : null;
 
+    $leadStmt = $db->prepare("SELECT customer_name, first_name, last_name, customer_phone, mobile FROM leads WHERE id = ?");
+    $leadStmt->execute([$leadId]);
+    $leadRow = $leadStmt->fetch();
+    $custName = $leadRow ? ($leadRow['customer_name'] ?: trim(($leadRow['first_name'] ?? '') . ' ' . ($leadRow['last_name'] ?? ''))) : '';
+    $custPhone = $leadRow ? ($leadRow['customer_phone'] ?: ($leadRow['mobile'] ?? '')) : '';
+
     $db->beginTransaction();
     try {
-        $fupStmt = $db->prepare("INSERT INTO follow_ups (lead_id, employee_id, follow_up_date, follow_up_time, notes, status) VALUES (?, ?, ?, ?, ?, 'pending')");
-        $fupStmt->execute([$leadId, $eid ?: null, $followUpDate, $fupTime24, $notes]);
+        $fupStmt = $db->prepare("INSERT INTO follow_ups (lead_id, employee_id, customer_name, customer_phone, follow_up_type, follow_up_date, follow_up_time, notes, status) VALUES (?, ?, ?, ?, 'call', ?, ?, ?, 'pending')");
+        $fupStmt->execute([$leadId, $eid ?: null, $custName, $custPhone, $followUpDate, $fupTime24, $notes]);
         $fupId = $db->lastInsertId();
 
         $db->prepare("UPDATE leads SET status = 'follow_up', follow_up_date = ?, follow_up_time = ? WHERE id = ?")

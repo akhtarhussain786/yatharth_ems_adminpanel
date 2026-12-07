@@ -30,7 +30,17 @@ if (isset($_GET['delete'])) {
     redirect('follow_ups.php');
 }
 
-$followUps = $pdo->query("SELECT f.*, e.first_name, e.last_name, e.employee_code, d.name as department_name FROM follow_ups f JOIN employees e ON e.id = f.employee_id LEFT JOIN departments d ON d.id = e.department_id ORDER BY f.follow_up_date ASC")->fetchAll();
+$followUps = $pdo->query("
+    SELECT f.*,
+           COALESCE(NULLIF(f.customer_name, ''), NULLIF(l.customer_name, ''), NULLIF(TRIM(CONCAT_WS(' ', l.first_name, l.last_name)), '')) as customer_name,
+           COALESCE(NULLIF(f.customer_phone, ''), NULLIF(l.customer_phone, ''), l.mobile) as customer_phone,
+           e.first_name, e.last_name, e.employee_code, d.name as department_name
+    FROM follow_ups f
+    LEFT JOIN leads l ON l.id = f.lead_id
+    LEFT JOIN employees e ON e.id = f.employee_id
+    LEFT JOIN departments d ON d.id = e.department_id
+    ORDER BY f.follow_up_date ASC
+")->fetchAll();
 $emps = $pdo->query("SELECT id, first_name, last_name, employee_code FROM employees WHERE status = 1 ORDER BY first_name")->fetchAll();
 
 require_once '../includes/header.php';
@@ -51,10 +61,10 @@ $flash = $_SESSION['flash'] ?? ''; unset($_SESSION['flash']);
                 <tbody>
                     <?php foreach ($followUps as $f): ?>
                     <tr>
-                        <td><?php echo sanitize($f['customer_name']); ?></td>
-                        <td><?php echo sanitize($f['customer_phone']); ?></td>
-                        <td><?php echo sanitize($f['first_name'] . ' ' . $f['last_name']); ?></td>
-                        <td><?php echo ucfirst($f['follow_up_type']); ?></td>
+                        <td><?php echo sanitize($f['customer_name'] ?? ''); ?></td>
+                        <td><?php echo sanitize($f['customer_phone'] ?? ''); ?></td>
+                        <td><?php echo sanitize(trim(($f['first_name'] ?? '') . ' ' . ($f['last_name'] ?? ''))); ?></td>
+                        <td><?php echo ucfirst($f['follow_up_type'] ?: 'call'); ?></td>
                         <td><?php echo $f['follow_up_date']; ?></td>
                         <td><span class="badge bg-<?php echo $f['status'] == 'completed' ? 'success' : 'warning'; ?>"><?php echo ucfirst($f['status']); ?></span></td>
                         <td>
