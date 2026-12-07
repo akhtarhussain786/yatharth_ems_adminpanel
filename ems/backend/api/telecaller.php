@@ -517,6 +517,9 @@ function saveCallFeedback($db, $auth, $data) {
         // 2. If follow-up scheduled, insert into follow_ups table
         if ($fullFollowUpDateTime) {
             $fupDateOnly = date('Y-m-d', strtotime($fullFollowUpDateTime));
+            $fupTime24 = !empty($followUpTime) && strtotime($followUpTime) !== false
+                ? date('H:i:s', strtotime($followUpTime))
+                : null;
             $fupStmt = $db->prepare("
                 INSERT INTO follow_ups (lead_id, employee_id, follow_up_date, follow_up_time, notes, status, created_at)
                 VALUES (?, ?, ?, ?, ?, 'pending', NOW())
@@ -525,7 +528,7 @@ function saveCallFeedback($db, $auth, $data) {
                 $leadId,
                 $eid ?: null,
                 $fupDateOnly,
-                $followUpTime ?: null,
+                $fupTime24,
                 $notes ?: "Scheduled follow-up: $callOutcome"
             ]);
         }
@@ -607,10 +610,25 @@ function createFollowUp($db, $auth, $data) {
 
     if (!$leadId || !$followUpDate) return ['success' => false, 'message' => 'Lead ID and follow-up date required'];
 
-    $db->prepare("INSERT INTO follow_ups (lead_id, employee_id, follow_up_date, follow_up_time, notes, status) VALUES (?, ?, ?, ?, ?, 'pending')")->execute([$leadId, $eid ?: null, $followUpDate, $followUpTime ?: null, $notes]);
-    $db->prepare("UPDATE leads SET status = 'follow_up', follow_up_date = ?, follow_up_time = ? WHERE id = ?")->execute([$followUpDate, $followUpTime ?: null, $leadId]);
+    $fupTime24 = !empty($followUpTime) && strtotime($followUpTime) !== false
+        ? date('H:i:s', strtotime($followUpTime))
+        : null;
 
-    return ['success' => true, 'message' => 'Follow-up scheduled', 'id' => $db->lastInsertId()];
+    $db->beginTransaction();
+    try {
+        $fupStmt = $db->prepare("INSERT INTO follow_ups (lead_id, employee_id, follow_up_date, follow_up_time, notes, status) VALUES (?, ?, ?, ?, ?, 'pending')");
+        $fupStmt->execute([$leadId, $eid ?: null, $followUpDate, $fupTime24, $notes]);
+        $fupId = $db->lastInsertId();
+
+        $db->prepare("UPDATE leads SET status = 'follow_up', follow_up_date = ?, follow_up_time = ? WHERE id = ?")
+           ->execute([$followUpDate, $followUpTime ?: null, $leadId]);
+
+        $db->commit();
+        return ['success' => true, 'message' => 'Follow-up scheduled', 'id' => $fupId];
+    } catch (Throwable $e) {
+        $db->rollBack();
+        throw $e;
+    }
 }
 
 function qualifyLead($db, $auth, $data) {

@@ -1860,4 +1860,13 @@ function runSchemaMigrations($db)
             } catch (Throwable $re) {}
         }
     });
+
+    // ---------------------------------------------------------------
+    // Ensure leads.follow_up_time exists for telecaller follow-ups
+    // ---------------------------------------------------------------
+    SchemaGuard::ensure($db, 'leads_follow_up_time_v1', function ($db) {
+        SchemaGuard::addColumns($db, 'leads', [
+            'follow_up_time' => "VARCHAR(20) DEFAULT NULL",
+        ]);
+    });
 }
